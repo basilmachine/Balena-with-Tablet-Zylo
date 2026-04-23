@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en" class="h-full" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0"
+    />
+    <title>Local Dashboard</title>
+    <link href="./styles/style.css" rel="stylesheet" />
+    <script src="/socket.io/socket.io.js"></script>
+  </head>
+  <body class="h-full">
+    <div class="flex flex-col h-full pb-2">
+      <div class="p-4 flex gap-8">
+        <ul
+          class="menu menu-vertical md:menu-horizontal bg-base-200 rounded-box"
+        >
+          <li class="menu-title text-primary">Local Dashboard</li>
+
+          <li><a href="/actions" target="_blank">Actions</a></li>
+          <li><a class="active">Modules</a></li>
+          <li><a href="/orders" target="_blank">Orders</a></li>
+        </ul>
+        <select
+          class="select select-bordered w-full max-w-48 select-sm"
+          id="moduleselect1"
+        >
+          <option disabled selected>Module 1</option>
+          <% for(module in modules) { %>
+          <option value="<%= module %>"><%= modules[module].label %></option>
+          <% }; %>
+        </select>
+        <select
+          class="select select-bordered w-full max-w-48 select-sm"
+          id="moduleselect2"
+        >
+          <option disabled selected>Module 2</option>
+          <% for(module in modules) { %>
+          <option value="<%= module %>"><%= modules[module].label %></option>
+          <% }; %>
+        </select>
+        <select
+          class="select select-bordered w-full max-w-48 select-sm"
+          id="moduleselect3"
+        >
+          <option disabled selected>Module 3</option>
+          <% for(module in modules) { %>
+          <option value="<%= module %>"><%= modules[module].label %></option>
+          <% }; %>
+        </select>
+      </div>
+
+      <div class="flex w-full gap-2 flex-1 overflow-auto">
+        <div class="flex flex-col gap-4 w-1/5 p-2" id="module_slot1"></div>
+        <div class="flex flex-col gap-4 w-1/5 p-2" id="module_slot2"></div>
+        <div class="flex flex-col gap-4 w-1/5 p-2" id="module_slot3"></div>
+
+        <div class="flex-1 overflow-auto pr-2">
+          <div
+            class="w-full h-full flex flex-col border rounded-lg input-bordered items-center p-2 gap-2"
+          >
+            <div class="flex items-center gap-2">
+              <button class="btn btn-sm" id="save-logs">Save Logs</button>
+              <button class="btn btn-sm btn-neutral" id="clear-logs">
+                Clear Logs
+              </button>
+              <label class="label justify-center space-x-5 cursor-pointer">
+                <span class="label-text"> Logs Auto Scroll </span>
+                <input
+                  id="logs-autoscroll-toggle"
+                  type="checkbox"
+                  class="toggle"
+                  onchange="toggleScroll()"
+                />
+              </label>
+            </div>
+            <ul class="w-full overflow-auto flex-1 text-xs" id="messages"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="invisible" id="module-temp-container">
+      <% for(module_id in combined_fns) { %>
+      <div class="flex flex-col gap-4 w-1/5 p-2" id="modulefn_<%= module_id %>">
+        <h1 class="text-lg text-center font-semibold">
+          <%= combined_fns[module_id]["label"] %>
+        </h1>
+        <% for(innerfn_id in combined_fns[module_id]["fns"]) { %>
+        <div
+          class="flex flex-col gap-2"
+          id="<%= module_id %>-<%= innerfn_id %>-container"
+        >
+          <div class="flex gap-2">
+            <% for (arg_id in combined_fns[module_id]["fns"][innerfn_id]["args"] ) { %>
+            <input
+              type="text"
+              id="<%= module_id %>-<%= innerfn_id %>-arg$<%= arg_id %>"
+              class="input input-bordered w-full"
+              value='<%= combined_fns[module_id]["fns"][innerfn_id]["args"][arg_id] %>'
+              placeholder="<%= arg_id %>"
+            />
+            <% }; %>
+          </div>
+          <button
+            id="<%= module_id %>-<%= innerfn_id %>"
+            class="btn"
+            onclick="call_get_fn(this.id)"
+          >
+            <%= combined_fns[module_id]["fns"][innerfn_id]["button_label"] %>
+          </button>
+        </div>
+
+        <% }; %>
+      </div>
+      <% }; %>
+    </div>
+
+    <script>
+      setTimeout(function () {
+        // location.reload(1);
+      }, 1500);
+
+      var socket = io();
+
+      // TODO Can be removed
+      document.querySelectorAll('[id ^= "form-action-"]').forEach((form) => {
+        form.querySelector('[id ^= "run-"]').addEventListener("click", () => {
+          socket.emit("action_request", Object.fromEntries(new FormData(form)));
+        });
+
+        form.querySelector('[id ^= "stop-"]').addEventListener("click", () => {
+          socket.emit("kill_request", Object.fromEntries(new FormData(form)));
+        });
+      });
+
+      const logsScrollCheckbox = document.getElementById(
+        "logs-autoscroll-toggle",
+      );
+      logsScrollCheckbox.checked = false;
+      const messages = document.getElementById("messages");
+
+      function toggleScroll() {
+        const logsShouldScroll = logsScrollCheckbox.checked;
+
+        if (logsShouldScroll) {
+          scrollLogs();
+        }
+      }
+
+      function scrollLogs() {
+        const logsShouldScroll = logsScrollCheckbox.checked;
+        if (logsShouldScroll) {
+          messages.scrollTo({
+            top: messages.scrollHeight,
+            behavior: "smooth",
+          });
+        }
+      }
+
+      socket.on("module_logs", function (msg) {
+        var item = document.createElement("li");
+        item.textContent = msg;
+        messages.appendChild(item);
+
+        // Scroll to the bottom of the list
+        scrollLogs();
+      });
+
+      socket.on("module_status", (msg) => {
+        console.log("Module Status", msg);
+        // var item = document.createElement("li");
+        // item.textContent = ``
+        // messages.appendChild(item);
+      });
+
+      document
+        .getElementById("save-logs")
+        .addEventListener("click", function (e) {
+          var timestamp = new Date().toISOString().replace(/[-:.]/g, "");
+
+          var items = messages.getElementsByTagName("li");
+
+          // Extract and concatenate the text content of each list item
+          var content = "";
+          for (var i = 0; i < items.length; i++) {
+            content += items[i].textContent + "\n";
+          }
+
+          var blob = new Blob([content], { type: "text/plain" });
+
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+
+          // Set the file name with timestamp
+          a.download = "logs_" + timestamp + ".txt";
+
+          // Append the anchor to the body and click it
+          document.body.appendChild(a);
+          a.click();
+
+          // Remove the anchor from the body
+          document.body.removeChild(a);
+        });
+
+      document
+        .getElementById("clear-logs")
+        .addEventListener("click", function (e) {
+          // Remove only <li> elements from the <ul>
+          for (var i = messages.children.length - 1; i >= 0; i--) {
+            var child = messages.children[i];
+            if (child.tagName.toLowerCase() === "li") {
+              messages.removeChild(child);
+            }
+          }
+        });
+
+      const call_get_fn = function (id) {
+        console.log("Calling call get fn", id);
+        const modules = <%- JSON.stringify(modules) %>
+        console.log('Modules', modules);
+
+        const container = document.querySelector(`#${id}-container`);
+        const inputs = container.querySelectorAll('input');
+
+        const id_split = id.split("-");
+        const module = modules[id_split[0]];
+        const fn = module["fns"][id_split[1]];
+
+        var inputData = {};
+
+        inputs.forEach(function (element) {
+          var id = element.id;
+          var value = element.value;
+          inputData[id.split("$")[1]] = value;
+        });
+
+        fetch(`${window.location.origin}/call_get_fn`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            id: id,
+            module: id_split[0],
+            fn: id_split[1],
+            args: inputData,
+          }),
+        })
+          .then((response) => {
+            console.log(response);
+          })
+          .catch((error) => {
+            console.log(error);
+          });
+      };
+
+      document
+        .querySelector("#moduleselect1")
+        .addEventListener("change", (event) => {
+          console.log("Loading panel for", event.target.value);
+
+          const t = document
+            .querySelector("#module-temp-container")
+            .querySelector(`#modulefn_${event.target.value}`);
+          document.querySelector("#module_slot1").innerHTML = t.innerHTML;
+        });
+
+        document
+        .querySelector("#moduleselect2")
+        .addEventListener("change", (event) => {
+          console.log("Loading panel for", event.target.value);
+
+          const t = document
+            .querySelector("#module-temp-container")
+            .querySelector(`#modulefn_${event.target.value}`);
+          document.querySelector("#module_slot2").innerHTML = t.innerHTML;
+        });
+
+        document
+        .querySelector("#moduleselect3")
+        .addEventListener("change", (event) => {
+          console.log("Loading panel for", event.target.value);
+
+          const t = document
+            .querySelector("#module-temp-container")
+            .querySelector(`#modulefn_${event.target.value}`);
+          document.querySelector("#module_slot3").innerHTML = t.innerHTML;
+        });
+    </script>
+  </body>
+</html>

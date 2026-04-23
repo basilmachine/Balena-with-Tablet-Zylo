@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en" class="h-full" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0"
+    />
+    <title>Local Dashboard</title>
+    <link href="./styles/style.css" rel="stylesheet" />
+    <script src="/socket.io/socket.io.js"></script>
+  </head>
+  <body class="h-full">
+    <div class="flex flex-col h-full pb-2">
+      <div class="p-4">
+        <ul
+          class="menu menu-vertical md:menu-horizontal bg-base-200 rounded-box"
+        >
+          <li class="menu-title text-primary">Local Dashboard</li>
+
+          <li><a href="/actions" target="_blank">Actions</a></li>
+          <li><a href="/modules" target="_blank">Modules</a></li>
+          <li><a class="active">Orders</a></li>
+        </ul>
+      </div>
+
+      <div class="flex w-full gap-2 flex-1 overflow-auto">
+        <div class="p-2 flex flex-col gap-4 w-1/3">
+          <div class="flex gap-4">
+            <select
+              class="select select-bordered w-full max-w-xs"
+              id="set-machine-state-select"
+            >
+              <option disabled selected>Machine State</option>
+              <!-- TODO : Change when requirements are given -->
+              <option value="active">Active</option>
+              <option value="broken">Broken</option>
+              <option value="off">Off</option>
+            </select>
+            <button class="btn" id="set-machine-state-button">
+              Set Machine State
+            </button>
+          </div>
+          <div class="flex gap-4">
+            <select
+              class="select select-bordered w-full max-w-xs"
+              id="set-pusher-state-select"
+            >
+              <option disabled selected>Pusher State</option>
+              <!-- TODO : Change when requirements are given -->
+              <option>Active</option>
+              <option>Inactive</option>
+            </select>
+            <button class="btn" id="set-pusher-state-button">
+              Set Pusher State
+            </button>
+          </div>
+          <div class="flex flex-col gap-4" id="order-container"></div>
+        </div>
+        <div class="flex-1 overflow-auto">
+          <div
+            class="w-full h-full flex flex-col border rounded-lg input-bordered items-center p-2 gap-2"
+          >
+            <div class="flex items-center gap-2">
+              <button class="btn btn-sm" id="save-logs">Save Logs</button>
+              <button class="btn btn-sm btn-neutral" id="clear-logs">
+                Clear Logs
+              </button>
+
+              <label class="label justify-center space-x-5 cursor-pointer">
+                <span class="label-text"> Logs Auto Scroll </span>
+                <input
+                  id="logs-autoscroll-toggle"
+                  type="checkbox"
+                  class="toggle"
+                  onchange="toggleScroll()"
+                />
+              </label>
+            </div>
+            <ul class="w-full overflow-auto flex-1 text-sm" id="messages"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      setTimeout(function () {
+        // location.reload(1);
+      }, 1500);
+
+      var socket = io();
+
+      const logsScrollCheckbox = document.getElementById(
+        "logs-autoscroll-toggle",
+      );
+      logsScrollCheckbox.checked = false;
+      const messages = document.getElementById("messages");
+
+      function toggleScroll() {
+        const logsShouldScroll = logsScrollCheckbox.checked;
+
+        if (logsShouldScroll) {
+          scrollLogs();
+        }
+      }
+
+      function scrollLogs() {
+        const logsShouldScroll = logsScrollCheckbox.checked;
+        if (logsShouldScroll) {
+          messages.scrollTo({
+            top: messages.scrollHeight,
+            behavior: "smooth",
+          });
+        }
+      }
+
+      socket.on("order_logs", function (msg) {
+        var item = document.createElement("li");
+        item.textContent = msg;
+        messages.appendChild(item);
+
+        // Scroll to the bottom of the list
+        scrollLogs();
+      });
+
+      socket.on("order_data", function (msg) {
+        let orderhtmlcontent = "";
+        console.log(JSON.parse(msg));
+        for (let order_data of Array.from(JSON.parse(msg))) {
+          console.log("order_data", order_data);
+          orderhtmlcontent += `<div class="card w-full bg-neutral text-neutral-content">
+              <div class="card-body p-8">
+                <h2 class="card-title">${order_data["name"]}</h2>
+                <p>Customisation: ${order_data["cust"]}</p>
+                <p>Position: ${order_data["posn"]}</p>
+              </div>
+            </div>`;
+        }
+        document.getElementById("order-container").innerHTML = orderhtmlcontent;
+      });
+
+      document
+        .getElementById("save-logs")
+        .addEventListener("click", function (e) {
+          var timestamp = new Date().toISOString().replace(/[-:.]/g, "");
+
+          var items = messages.getElementsByTagName("li");
+
+          // Extract and concatenate the text content of each list item
+          var content = "";
+          for (var i = 0; i < items.length; i++) {
+            content += items[i].textContent + "\n";
+          }
+
+          var blob = new Blob([content], { type: "text/plain" });
+
+          var a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+
+          // Set the file name with timestamp
+          a.download = "logs_" + timestamp + ".txt";
+
+          // Append the anchor to the body and click it
+          document.body.appendChild(a);
+          a.click();
+
+          // Remove the anchor from the body
+          document.body.removeChild(a);
+        });
+
+      document
+        .getElementById("clear-logs")
+        .addEventListener("click", function (e) {
+          // Remove only <li> elements from the <ul>
+          for (var i = messages.children.length - 1; i >= 0; i--) {
+            var child = messages.children[i];
+            if (child.tagName.toLowerCase() === "li") {
+              messages.removeChild(child);
+            }
+          }
+        });
+
+      document
+        .getElementById("set-machine-state-button")
+        .addEventListener("click", (event) => {
+          const value = document.getElementById(
+            "set-machine-state-select",
+          ).value;
+          console.log("Calling set machine state", value);
+          fetch(`${window.location.origin}/set_machine_state_fn`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ value }),
+          })
+            .then((response) => {
+              console.log(response);
+            })
+            .catch((error) => {
+              console.log(error);
+            });
+        });
+
+      document
+        .getElementById("set-pusher-state-button")
+        .addEventListener("click", (event) => {
+          const value = document.getElementById(
+            "set-pusher-state-select",
+          ).value;
+          console.log("Calling set pusher state", value);
+          fetch(`${window.location.origin}/set_pusher_state_fn`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ value }),
+          })
+            .then((response) => {
+              console.log(response);
+            })
+            .catch((error) => {
+              console.log(error);
+            });
+        });
+    </script>
+  </body>
+</html>
